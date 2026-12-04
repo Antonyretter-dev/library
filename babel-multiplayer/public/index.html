@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Library of Babel</title>
+<style>
+:root{--bg:#120d08;--fg:#ead9b6;--ac:#d9a441;--paper:#efe3c3;--ink:#2b1e11;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#120d08;--fg:#ead9b6}}
+:root[data-theme="dark"]{--bg:#120d08;--fg:#ead9b6}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:Georgia,"Times New Roman",serif;overflow:hidden;touch-action:none}
+canvas{display:block;width:100%;height:100%}
+#hud{position:fixed;left:16px;bottom:calc(12px + env(safe-area-inset-bottom,0px));font-size:14px;line-height:1.5;opacity:.85;pointer-events:none;text-shadow:0 1px 3px #000}
+#cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:var(--fg);opacity:.7;pointer-events:none;transition:transform .12s}
+.ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,6,3,.8);z-index:10}
+.ov[hidden],#rb[hidden]{display:none}
+#intro div{max-width:30em;padding:24px;text-align:center;line-height:1.6}
+#intro h1{font-weight:400;font-size:clamp(30px,6vw,52px);margin:0 0 .3em}
+button{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--ac);padding:8px 16px;cursor:pointer;margin:4px}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+#sf{position:fixed;z-index:30;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));width:min(560px,92vw);display:flex;gap:6px;flex-wrap:wrap}
+#nm{font:inherit;font-size:16px;padding:9px 12px;background:var(--paper);color:var(--ink);border:1px solid var(--ac);margin-bottom:8px;text-align:center}
+#qi{flex:1;min-width:0;font:inherit;font-size:16px;padding:9px 12px;background:var(--paper);color:var(--ink);border:1px solid var(--ac)}
+#sf button{margin:0}
+#sm{width:100%;font-size:13px;text-shadow:0 1px 3px #000;min-height:1em}
+#rb{position:fixed;z-index:20;right:20px;bottom:90px;padding:16px 22px}
+#book .pg{background:var(--paper);color:var(--ink);padding:18px 22px;max-width:94vw;max-height:84vh;overflow:auto;box-shadow:0 10px 50px #000;margin-top:70px}
+#book h2{font-size:18px;margin:0 0 2px}
+#book .ad{font-size:12px;opacity:.7;margin-bottom:10px}
+#book pre{margin:0;font:clamp(7px,1.55vw,15px)/1.45 "Courier New",monospace;white-space:pre}
+#book .bt{text-align:center;margin-top:12px}
+mark{background:var(--ac);color:var(--ink)}
+</style></head><body>
+<div id="hud"></div><div id="cross"></div>
+<form id="sf"><input id="qi" type="search" maxlength="3000" placeholder="Search for any text (press / to focus)" aria-label="Search the library"><button>Find it</button><div id="sm"></div></form>
+<button id="rb" hidden>Read book</button>
+<div id="intro" class="ov"><div>
+<h1>The Library of Babel</h1>
+<p>An endless honeycomb of hexagonal galleries, stacked in endless floors. Every book has 410 pages of random letters, and somewhere every possible page exists. Search for any text above and the library will shelve it for you.</p>
+<p id="how">WASD walk, Shift run, mouse look. Click a book to read it. Spiral stairs connect floors. Esc releases the mouse.</p>
+<p><input id="nm" maxlength="16" placeholder="Your name" aria-label="Your name"></p><button id="go">Enter the library</button></div></div>
+<div id="book" class="ov" hidden><div class="pg">
+<h2 id="bt"></h2><div class="ad" id="ba"></div><pre id="bp"></pre>
+<div class="bt"><button id="pv">Previous</button><button id="rn">Random page</button><button id="nx">Next</button><button id="cl">Close book</button></div></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const A=4,SQ=Math.sqrt(3),S=2*A/SQ,H=3.2,TAU=Math.PI/3,PI2=Math.PI*2;
+const DIRS=[[1,0],[0,1],[-1,1],[-1,0],[0,-1],[1,-1]];
+const touch=matchMedia('(pointer:coarse)').matches||'ontouchstart' in window;
+if(touch)$('how').textContent='Left thumb walks, right thumb looks. Tap Read book when a book is in reach. Spiral stairs connect floors.';
+function hash(a,b,c){let x=(Math.imul(a|0,374761393)+Math.imul(b|0,668265263)+Math.imul(c|0,1274126177))|0;x=Math.imul(x^(x>>>13),1274126177);x^=x>>>16;x=Math.imul(x,2246822519);x^=x>>>13;return(x>>>0)/4294967296}
+function rng(s){s>>>=0;return()=>{s=(s+0x6D2B79F5)|0;let t=Math.imul(s^(s>>>15),1|s);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296}}
+function sseed(str){let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+const axisOf=(q,r)=>Math.floor(hash(q,r,7)*3);
+const isOpen=(q,r,k)=>{const d=DIRS[k];return axisOf(q,r)===k%3||axisOf(q+d[0],r+d[1])===k%3};
+const isStair=(q,r)=>(q===0&&r===0)||hash(q,r,99)<0.16;
+const mirrorWall=(q,r)=>{if(hash(q,r,5)>0.4)return -1;for(let t=0;t<6;t++){const k=Math.floor(hash(q,r,50+t)*6);if(!isOpen(q,r,k))return k}return -1};
+const center=(q,r)=>[2*A*(q+r/2),A*SQ*r];
+function toRoom(x,z){const r0=z/(A*SQ),q0=x/(2*A)-r0/2;let X=q0,Z=r0,Y=-X-Z,rx=Math.round(X),ry=Math.round(Y),rz=Math.round(Z);
+ const dx=Math.abs(rx-X),dy=Math.abs(ry-Y),dz=Math.abs(rz-Z);if(dx>dy&&dx>dz)rx=-ry-rz;else if(dy>dz)ry=-rx-rz;else rz=-rx-ry;return[rx,rz]}
+const hdist=(a,b,c,d)=>{const q=a-c,r=b-d;return(Math.abs(q)+Math.abs(r)+Math.abs(q+r))/2};
+
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x120d08);scene.fog=new THREE.FogExp2(0x120d08,0.075);
+const cam=new THREE.PerspectiveCamera(72,1,0.05,60);cam.rotation.order='YXZ';
+const ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(ren.domElement);
+scene.add(new THREE.AmbientLight(0xffe2b0,0.4));
+const lamp=new THREE.PointLight(0xffc77a,1.5,15,1.6);scene.add(lamp);
+function hexShape(R,hole){const sh=new THREE.Shape();for(let k=0;k<6;k++){const a=Math.PI/6+k*TAU,x=R*Math.cos(a),y=R*Math.sin(a);k?sh.lineTo(x,y):sh.moveTo(x,y)}
+ if(hole){const p=new THREE.Path();p.absarc(0,0,1.95,0,PI2,true);sh.holes.push(p)}return sh}
+const ext=sh=>{const g=new THREE.ExtrudeGeometry(sh,{depth:0.2,bevelEnabled:false,curveSegments:24});g.rotateX(-Math.PI/2);return g};
+const plateG=ext(hexShape(S*1.002,false)),plateHoleG=ext(hexShape(S*1.002,true));
+const boxG=new THREE.BoxGeometry(1,1,1),lampG=new THREE.SphereGeometry(0.16,10,8),pillarG=new THREE.CylinderGeometry(0.8,0.8,H,18),mirG=new THREE.PlaneGeometry(1.5,2.3);
+const bookM=new THREE.MeshLambertMaterial({color:0xffffff}),woodM=new THREE.MeshLambertMaterial({color:0x4a2f19}),stepM=new THREE.MeshLambertMaterial({color:0x7a5a38}),
+ floorM=new THREE.MeshLambertMaterial({color:0x5b4228}),ceilM=new THREE.MeshLambertMaterial({color:0x2c2014}),lampM=new THREE.MeshBasicMaterial({color:0xffd58a}),darkM=new THREE.MeshBasicMaterial({color:0x1c2324});
+const D=new THREE.Object3D();
+function put(m,i,x,y,z,sx,sy,sz,rot){D.position.set(x,y,z);D.rotation.set(0,rot,0);D.scale.set(sx,sy,sz);D.updateMatrix();m.setMatrixAt(i,D.matrix)}
+
+// ---- mirror (real planar reflection for the mirror in your current gallery) ----
+const rt=new THREE.WebGLRenderTarget(512,512),vcam=new THREE.PerspectiveCamera();
+const mMat=new THREE.ShaderMaterial({uniforms:{map:{value:rt.texture},tm:{value:new THREE.Matrix4()}},
+ vertexShader:'uniform mat4 tm;varying vec4 vUv;void main(){vUv=tm*modelMatrix*vec4(position,1.);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:'uniform sampler2D map;varying vec4 vUv;void main(){gl_FragColor=vec4(texture2DProj(map,vUv).rgb*0.92+vec3(.02,.016,.01),1.);}'});
+let actM=null;
+function renderMirror(m){
+ if(actM!==m){if(actM)actM.material=darkM;m.material=mMat;actM=m}
+ m.updateMatrixWorld();const P=new THREE.Vector3().setFromMatrixPosition(m.matrixWorld),n=new THREE.Vector3(0,0,1).transformDirection(m.matrixWorld);
+ const d=cam.position.clone().sub(P).dot(n);if(d<0.05)return;
+ vcam.position.copy(cam.position).addScaledVector(n,-2*d);
+ const f=new THREE.Vector3();cam.getWorldDirection(f);f.addScaledVector(n,-2*f.dot(n));
+ vcam.up.set(0,1,0);vcam.lookAt(vcam.position.clone().add(f));
+ vcam.fov=cam.fov;vcam.aspect=cam.aspect;vcam.near=0.05;vcam.far=60;vcam.updateProjectionMatrix();vcam.updateMatrixWorld();
+ mMat.uniforms.tm.value.set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1).multiply(vcam.projectionMatrix).multiply(vcam.matrixWorldInverse);
+ m.visible=false;ren.clippingPlanes=[new THREE.Plane().setFromNormalAndCoplanarPoint(n,P)];
+ ren.setRenderTarget(rt);ren.clear();ren.render(scene,vcam);ren.setRenderTarget(null);ren.clippingPlanes=[];m.visible=true}
+
+// ---- pinned (searched) pages ----
+let pins={};try{pins=JSON.parse(localStorage.getItem('babelPins')||'{}')}catch(e){}
+const pinAddrs=new Set(Object.keys(pins).map(k=>k.split('|')[0]));
+const savePins=()=>{try{localStorage.setItem('babelPins',JSON.stringify(pins))}catch(e){}};
+
+// ---- rooms ----
+const rooms=new Map();
+function build(q,r,f){
+ const g=new THREE.Group(),[cx,cz]=center(q,r);g.position.set(cx,f*H,cz);
+ const R=rng(sseed(q+','+r+','+f)),st=isStair(q,r),mw=mirrorWall(q,r),boards=[],books=[],meta=[],pa=pinAddrs.size>0;let mirror=null;
+ for(let k=0;k<6;k++){
+  const th=k*TAU,nx=Math.cos(th),nz=Math.sin(th),tx=-nz,tz=nx,rot=-th,open=isOpen(q,r,k),isM=k===mw;
+  const P=(x,z)=>[nx*x+tx*z,nz*x+tz*z];
+  const segs=(open||isM)?[[-S/2,-0.8],[0.8,S/2]]:[[-S/2,S/2]];
+  if(open){const p=P(A-0.05,0);boards.push([p[0],2.8,p[1],0.04,0.8,1.6,rot])}
+  if(isM){const p=P(A-0.05,0),pf=P(A-0.085,0),pm=P(A-0.101,0);boards.push([p[0],H/2,p[1],0.04,H,S,rot],[pf[0],1.4,pf[1],0.03,2.5,1.7,rot]);
+   mirror=new THREE.Mesh(mirG,darkM);mirror.position.set(pm[0],1.4,pm[1]);mirror.rotation.y=Math.atan2(-nx,-nz);g.add(mirror)}
+  segs.forEach(([a,b])=>{
+   const len=b-a,mid=(a+b)/2;
+   if(!isM){const pb=P(A-0.05,mid);boards.push([pb[0],H/2,pb[1],0.04,H,len,rot])}
+   for(let i=0;i<5;i++){const pp=P(A-0.22,mid);boards.push([pp[0],0.15+i*0.56,pp[1],0.34,0.03,len,rot])}
+   const lo=a<=-S/2+0.01?a+0.45:a+0.05,hi=b>=S/2-0.01?b-0.45:b-0.05;
+   for(let i=0;i<5;i++){let z=lo,n=0;
+    while(z<hi-0.05){const w=0.04+R()*0.07;if(z+w>hi)break;
+     if(R()<0.06){z+=w*2;continue}
+     const h=0.28+R()*0.14,d=0.22+R()*0.08,y=0.15+i*0.56+0.015+h/2,pp=P(A-0.07-d/2,z+w/2),c=new THREE.Color();
+     c.setHSL(R()<0.75?0.02+R()*0.08:R(),0.3+R()*0.35,0.14+R()*0.24);
+     const nn=n++;if(pa&&pinAddrs.has(`${q}.${r}.${f}.${k}.${i}.${nn}`))c.set(0xffc030);
+     books.push([pp[0],y,pp[1],d,h,w,rot,c]);meta.push({k,i,n:nn});z+=w+0.003}}
+  });
+ }
+ const bm=new THREE.InstancedMesh(boxG,bookM,books.length);
+ books.forEach((b,i)=>{put(bm,i,...b.slice(0,7));bm.setColorAt(i,b[7])});
+ const wm=new THREE.InstancedMesh(boxG,woodM,boards.length);boards.forEach((b,i)=>put(wm,i,...b));
+ bm.userData={meta,q,r,f};bm.frustumCulled=wm.frustumCulled=false;
+ const fl=new THREE.Mesh(st?plateHoleG:plateG,floorM);fl.position.y=-0.2;
+ const ce=new THREE.Mesh(st?plateHoleG:plateG,ceilM);ce.position.y=H;
+ g.add(bm,wm,fl,ce);
+ if(st){const sm=new THREE.InstancedMesh(boxG,stepM,16);sm.frustumCulled=false;
+  for(let j=0;j<16;j++){const a=(j+.5)/16*PI2;put(sm,j,1.4*Math.cos(a),H*(j+.5)/16-0.07,1.4*Math.sin(a),1.0,0.14,0.62,-a)}
+  const pl=new THREE.Mesh(pillarG,stepM);pl.position.y=H/2;g.add(sm,pl)}
+ else{const lp=new THREE.Mesh(lampG,lampM);lp.position.y=H-0.5;g.add(lp)}
+ scene.add(g);rooms.set(q+','+r+','+f,{g,bm,q,r,f,mirror});
+}
+function drop(key){const o=rooms.get(key);if(o.mirror&&o.mirror===actM)actM=null;scene.remove(o.g);o.g.children.forEach(c=>c.isInstancedMesh&&c.dispose());rooms.delete(key)}
+let cur=null,queue=[];
+function stream(q,r,f){const key=q+','+r+','+f;if(key===cur)return;cur=key;const want=new Map();
+ for(let df=-1;df<=1;df++)for(let dq=-2;dq<=2;dq++)for(let dr=-2;dr<=2;dr++){const d=hdist(0,0,dq,dr);if(d>2)continue;want.set((q+dq)+','+(r+dr)+','+(f+df),Math.abs(df)*3+d)}
+ for(const[k,o]of[...rooms])if(hdist(o.q,o.r,q,r)>3||Math.abs(o.f-f)>1)drop(k);
+ queue=[...want].filter(([k])=>!rooms.has(k)).sort((x,y)=>x[1]-y[1]).map(e=>e[0])}
+function pump(ms){const t0=performance.now();while(queue.length&&performance.now()-t0<ms){const[a,b,c]=queue.shift().split(',').map(Number);if(!rooms.has(a+','+b+','+c))build(a,b,c)}}
+
+// ---- player ----
+const pos=new THREE.Vector3(-2.6,1.65,0.8),vel=new THREE.Vector3();let yaw=Math.PI/2*0+-Math.PI/2,pitch=0,steps=0;
+let inRing=false,helix=0,base=0,prevAng=0,fl=0,curF=0,cq=0,cr=0;
+const keys={},qi=$('qi'),intro=$('intro'),book=$('book'),rb=$('rb'),xh=$('cross'),hud=$('hud');
+addEventListener('keydown',e=>{
+ if(document.activeElement===qi){if(e.code==='Escape')qi.blur();return}
+ if(e.key==='/'){e.preventDefault();document.exitPointerLock();qi.focus();return}
+ keys[e.code]=1;
+ if(!book.hidden){if(e.code==='ArrowRight')turn(1);if(e.code==='ArrowLeft')turn(-1);if(e.code==='Escape')closeBook()}
+ else if(e.code==='KeyE')openTgt()});
+addEventListener('keyup',e=>keys[e.code]=0);
+let drag=false;
+addEventListener('mousemove',e=>{if(document.pointerLockElement||drag){yaw-=e.movementX*0.0022;pitch=Math.max(-1.45,Math.min(1.45,pitch-e.movementY*0.0022))}});
+addEventListener('mousedown',e=>drag=!document.pointerLockElement&&e.target===ren.domElement);addEventListener('mouseup',()=>drag=false);
+$('go').onclick=()=>{intro.hidden=true;if(!touch&&ren.domElement.requestPointerLock)ren.domElement.requestPointerLock()};
+document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&book.hidden)intro.hidden=false});
+// touch: left half joystick, right half look
+let joy=null,look=null,jx=0,jy=0;const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+addEventListener('touchstart',e=>{for(const t of e.changedTouches){if(t.target.closest('.ov,#sf,#rb'))continue;
+ if(t.clientX<innerWidth/2&&!joy)joy={id:t.identifier,x:t.clientX,y:t.clientY};else if(!look)look={id:t.identifier,x:t.clientX,y:t.clientY}}},{passive:true});
+addEventListener('touchmove',e=>{for(const t of e.changedTouches){
+ if(joy&&t.identifier===joy.id){jx=cl((t.clientX-joy.x)/50,-1,1);jy=cl((t.clientY-joy.y)/50,-1,1)}
+ if(look&&t.identifier===look.id){yaw-=(t.clientX-look.x)*0.005;pitch=cl(pitch-(t.clientY-look.y)*0.005,-1.45,1.45);look.x=t.clientX;look.y=t.clientY}}},{passive:true});
+const tend=e=>{for(const t of e.changedTouches){if(joy&&t.identifier===joy.id){joy=null;jx=jy=0}if(look&&t.identifier===look.id)look=null}};
+addEventListener('touchend',tend);addEventListener('touchcancel',tend);
+
+function collide(p){
+ for(let it=0;it<2;it++){const[q,r]=toRoom(p.x,p.z),[cx,cz]=center(q,r);let lx=p.x-cx,lz=p.z-cz;
+  for(let k=0;k<6;k++){const nx=Math.cos(k*TAU),nz=Math.sin(k*TAU),d=nx*lx+nz*lz,t=-nz*lx+nx*lz,lim=A-0.68;
+   if(d>lim&&!(isOpen(q,r,k)&&Math.abs(t)<0.8)){lx-=nx*(d-lim);lz-=nz*(d-lim)}}
+  if(isStair(q,r)){const rad=Math.hypot(lx,lz)||1e-6,ang=Math.atan2(lz,lx),gate=Math.abs(ang)>1.0;let t=0;
+   if(rad<0.95)t=(inRing||!gate)?0.95:1.96;
+   else if(!inRing&&rad<1.95&&gate)t=1.96;
+   else if(inRing&&rad>1.95&&gate)t=1.94;
+   if(t){lx=lx/rad*t;lz=lz/rad*t}}
+  p.x=cx+lx;p.z=cz+lz}}
+
+// ---- books & pages ----
+const ALPH='abcdefghijklmnopqrstuvwxyz ,.',NOTE='you have read this page before and you will read it again, the hexagons repeat. ';
+let cb=null;
+function pageText(a,p){const R=rng(sseed(a+'|'+p));let s='';for(let c=0;c<3200;c++)s+=ALPH[(R()*29)|0];
+ const pin=pins[a+'|'+p];let o=-1,L=0;
+ if(pin){o=pin.o;L=pin.t.length;s=s.slice(0,o)+pin.t+s.slice(o+L)}
+ else if(hash(sseed(a),p,2)<0.01){L=NOTE.length;o=sseed(a+'n')%(3200-L);s=s.slice(0,o)+NOTE+s.slice(o+L)}
+ return{s,o,L}}
+function openAddr(q,r,f,k,i,n,page){const addr=`${q}.${r}.${f}.${k}.${i}.${n}`,R=rng(sseed(addr+'t'));let t='';for(let c=0;c<24;c++)t+=ALPH[(R()*29)|0];
+ cb={addr,q,r,f,k,i,n,t,page:page||1+(sseed(addr)%410)};document.exitPointerLock();book.hidden=false;intro.hidden=true;rb.hidden=true;show()}
+function show(){const{s,o,L}=pageText(cb.addr,cb.page);let h='';
+ for(let i=0;i<3200;i++){if(i===o)h+='<mark>';if(i===o+L)h+='</mark>';h+=s[i];if(i%80===79)h+='\n'}
+ if(o>=0&&o+L>=3200)h+='</mark>';$('bp').innerHTML=h;
+ $('bt').textContent=cb.t.trim()||'untitled';
+ $('ba').textContent=`Hexagon ${cb.q}, ${cb.r} · floor ${cb.f} · wall ${cb.k+1} · shelf ${cb.i+1} · volume ${cb.n+1} · page ${cb.page} of 410`}
+function turn(d){cb.page=((cb.page-1+d+410)%410)+1;show()}
+function closeBook(){book.hidden=true;if(!touch)intro.hidden=false}
+$('pv').onclick=()=>turn(-1);$('nx').onclick=()=>turn(1);$('rn').onclick=()=>{cb.page=1+Math.floor(Math.random()*410);show()};$('cl').onclick=closeBook;
+const ray=new THREE.Raycaster();ray.far=2.8;let tgt=null,fc=0;
+function probe(){ray.setFromCamera({x:0,y:0},cam);const list=[];rooms.forEach(o=>{if(o.f===curF&&hdist(o.q,o.r,cq,cr)<=1)list.push(o.bm)});
+ const h=ray.intersectObjects(list)[0];tgt=h&&h.instanceId!=null?h:null;xh.style.transform=tgt?'scale(2.8)':'';rb.hidden=!(tgt&&touch&&book.hidden)}
+function openTgt(){if(!tgt||!book.hidden)return;const u=tgt.object.userData,s=u.meta[tgt.instanceId];openAddr(u.q,u.r,u.f,s.k,s.i,s.n)}
+addEventListener('click',()=>{if(document.pointerLockElement)openTgt()});rb.onclick=openTgt;
+
+// ---- search: pin your text onto a page, then walk you to its book ----
+$('sf').onsubmit=e=>{e.preventDefault();qi.blur();
+ const txt=qi.value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z ,.]/g,' ').replace(/ +/g,' ').trim().slice(0,3000);
+ if(!txt){$('sm').textContent='Type some words. The library only knows a to z, space, comma and period.';return}
+ const R=rng(sseed(txt));let q,r,ok,tries=0;
+ do{q=Math.floor(R()*13)-6;r=Math.floor(R()*13)-6;ok=[0,1,2,3,4,5].filter(k=>!isOpen(q,r,k)&&k!==mirrorWall(q,r))}while(!ok.length&&++tries<30);
+ const f=Math.floor(R()*7)-3,k=ok[Math.floor(R()*ok.length)]||0,i=Math.floor(R()*5),n=Math.floor(R()*30),page=1+Math.floor(R()*410),o=Math.floor(R()*(3201-txt.length));
+ const addr=`${q}.${r}.${f}.${k}.${i}.${n}`;pins[addr+'|'+page]={t:txt,o};pinAddrs.add(addr);savePins();send({t:'pin',k:addr+'|'+page,v:{t:txt,o}});
+ const key=`${q},${r},${f}`;if(rooms.has(key))drop(key);cur=null;
+ const[cx,cz]=center(q,r),nx=Math.cos(k*TAU),nz=Math.sin(k*TAU);
+ inRing=false;fl=f;pos.set(cx+nx*(A-1.9),f*H+1.65,cz+nz*(A-1.9));vel.set(0,0,0);yaw=Math.atan2(-nx,-nz);pitch=0.1;
+ $('sm').textContent=`Found on page ${page} of a book in hexagon ${q}, ${r}, floor ${f}. Close the book: it now glows gold on wall ${k+1}, shelf ${i+1}.`;
+ openAddr(q,r,f,k,i,n,page)};
+
+
+// ---- multiplayer ----
+const others=new Map(),KEYRE=/^-?\d+\.-?\d+\.-?\d+\.\d\.\d\.\d+\|\d+$/;let ws=null,myId=null,lastSend=0,retry=1000;
+let myHue=Math.random();try{myHue=+localStorage.getItem('babelHue')||myHue;localStorage.setItem('babelHue',myHue);$('nm').value=localStorage.getItem('babelName')||''}catch(e){}
+const myName=()=>$('nm').value.trim().replace(/[^\w \-]/g,'').slice(0,16)||'Wanderer';
+function wsUrl(){const p=new URLSearchParams(location.search).get('srv');if(p)return p;return location.protocol.startsWith('http')?(location.protocol==='https:'?'wss://':'ws://')+location.host:null}
+function send(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))}
+function pin(k,v){if(!KEYRE.test(k)||!v||!/^[a-z ,.]{1,3000}$/.test(v.t)||!Number.isInteger(v.o)||v.o<0||v.o+v.t.length>3200)return;
+ pins[k]={t:v.t,o:v.o};const a=k.split('|')[0];pinAddrs.add(a);
+ const[q,r,f]=a.split('.').map(Number),key=q+','+r+','+f;if(rooms.has(key)){drop(key);queue.unshift(key)}}
+function addP(p){if(!p||p.id===myId||others.has(p.id))return;
+ const g=new THREE.Group(),mat=c=>new THREE.MeshLambertMaterial({color:c});
+ const body=new THREE.Mesh(new THREE.CylinderGeometry(0.22,0.3,1.1,10),mat(new THREE.Color().setHSL(+p.h||0,0.55,0.45)));body.position.y=0.75;
+ const head=new THREE.Mesh(new THREE.SphereGeometry(0.2,12,10),mat(0xe8cfa6));head.position.y=1.55;
+ const lan=new THREE.Mesh(lampG,lampM);lan.position.set(0.32,1.0,-0.3);
+ const cv=document.createElement('canvas');cv.width=256;cv.height=64;const x=cv.getContext('2d');x.font='28px Georgia';x.textAlign='center';x.fillStyle='#ead9b6';x.shadowColor='#000';x.shadowBlur=6;x.fillText(String(p.n).slice(0,16),128,40);
+ const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),transparent:true}));sp.position.y=2.05;sp.scale.set(1.4,0.35,1);
+ g.add(body,head,lan,sp);g.visible=false;scene.add(g);others.set(p.id,{g,tg:new THREE.Vector3(),yaw:0,init:false,sp})}
+function dropP(id){const o=others.get(id);if(!o)return;scene.remove(o.g);o.sp.material.map.dispose();others.delete(id)}
+function connect(){const u=wsUrl();if(!u||ws)return;ws=new WebSocket(u);
+ ws.onopen=()=>{retry=1000;send({t:'hi',n:myName(),h:myHue})};
+ ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(_){return}
+  if(m.t==='w'){myId=m.id;[...others.keys()].forEach(dropP);m.ps.forEach(addP);Object.entries(m.pins||{}).forEach(([k,v])=>pin(k,v))}
+  else if(m.t==='j')addP(m.p);else if(m.t==='l')dropP(m.id);
+  else if(m.t==='p'){const o=others.get(m.id);if(!o)return;o.tg.set(m.x,m.y-1.65,m.z);o.yaw=m.yw;if(!o.init){o.g.position.copy(o.tg);o.g.rotation.y=m.yw;o.init=true}}
+  else if(m.t==='n')pin(m.k,m.v)};
+ ws.onclose=()=>{ws=null;[...others.keys()].forEach(dropP);setTimeout(connect,retry);retry=Math.min(retry*2,15000)}}
+$('go').addEventListener('click',()=>{try{localStorage.setItem('babelName',$('nm').value)}catch(e){}if(ws&&ws.readyState===1)send({t:'hi'});else connect()});
+function net(now,dt){
+ if(now-lastSend>66&&ws&&ws.readyState===1){lastSend=now;send({t:'p',x:+pos.x.toFixed(2),y:+pos.y.toFixed(2),z:+pos.z.toFixed(2),yw:+yaw.toFixed(2)})}
+ const k=Math.min(1,dt*10);
+ others.forEach(o=>{if(!o.init)return;o.g.position.lerp(o.tg,k);let d=o.yaw-o.g.rotation.y;d=Math.atan2(Math.sin(d),Math.cos(d));o.g.rotation.y+=d*k;
+  o.g.visible=Math.hypot(o.g.position.x-pos.x,o.g.position.z-pos.z)<22&&Math.abs(o.g.position.y-(pos.y-1.65))<H*1.6});
+ hud.innerHTML+='<br>'+(ws&&ws.readyState===1?(others.size+1)+' in the library':wsUrl()&&ws?'connecting…':wsUrl()?'reconnecting…':'solo: run the server to play together')}
+
+// ---- loop ----
+function resize(){ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+let last=performance.now(),tt=0;
+function frame(now){requestAnimationFrame(frame);const dt=Math.min(0.05,(now-last)/1000);last=now;
+ const live=intro.hidden&&book.hidden;
+ const f=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-jy,s=(keys.KeyD?1:0)-(keys.KeyA?1:0)+jx;
+ const sp=(keys.ShiftLeft?6:3.2)*(live?1:0),fx=-Math.sin(yaw),fz=-Math.cos(yaw),rx=Math.cos(yaw),rz=-Math.sin(yaw);
+ const tx=(fx*f+rx*s)*sp,tz=(fz*f+rz*s)*sp;vel.x+=(tx-vel.x)*Math.min(1,dt*10);vel.z+=(tz-vel.z)*Math.min(1,dt*10);
+ const ox=pos.x,oz=pos.z;pos.x+=vel.x*dt;pos.z+=vel.z*dt;collide(pos);
+ const mv=Math.hypot(pos.x-ox,pos.z-oz);steps+=mv;tt+=mv*3.2;
+ [cq,cr]=toRoom(pos.x,pos.z);
+ if(isStair(cq,cr)){const[cx,cz]=center(cq,cr),lx=pos.x-cx,lz=pos.z-cz,rad=Math.hypot(lx,lz),ang=Math.atan2(lz,lx);
+  if(rad<1.95){if(!inRing){inRing=true;helix=ang;base=fl;prevAng=ang}else{let d=ang-prevAng;if(d>Math.PI)d-=PI2;if(d<-Math.PI)d+=PI2;helix+=d;prevAng=ang}}
+  else if(inRing){inRing=false;fl=Math.round(base+helix/PI2)}}
+ else if(inRing){inRing=false;fl=Math.round(base+helix/PI2)}
+ const L=inRing?base+helix/PI2:fl;curF=Math.round(L);
+ pos.y+=(L*H+1.65+Math.sin(tt)*0.03-pos.y)*Math.min(1,dt*12);
+ cam.position.copy(pos);cam.rotation.set(pitch,yaw,0);lamp.position.set(pos.x,pos.y+0.3,pos.z);
+ stream(cq,cr,curF);pump(rooms.size<7?80:6);
+ let ns=false;for(let dq=-1;dq<=1;dq++)for(let dr=-1;dr<=1;dr++)if(hdist(0,0,dq,dr)<=1&&isStair(cq+dq,cr+dr))ns=true;
+ rooms.forEach(o=>o.g.visible=o.f===curF||ns);
+ if(++fc%5===0)probe();
+ const rm=rooms.get(cq+','+cr+','+curF);
+ if(rm&&rm.mirror)renderMirror(rm.mirror);else if(actM){actM.material=darkM;actM=null}
+ hud.innerHTML=`Hexagon ${cq}, ${cr} · floor ${curF}<br>${Math.round(steps)} m walked${tgt&&!touch?'<br>Click or press E to read this book':''}`;
+ net(now,dt);ren.render(scene,cam)}
+requestAnimationFrame(frame);
+</script></body></html>
